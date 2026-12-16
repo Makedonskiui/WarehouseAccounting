@@ -17,6 +17,12 @@ public partial class Form1 : Form
     private readonly TextBox _warehouseName = new();
     private readonly TextBox _warehouseAddress = new();
     private readonly DataGridView _stockGrid = new();
+    private readonly DataGridView _movementsGrid = new();
+    private readonly ComboBox _movementProduct = new();
+    private readonly ComboBox _movementWarehouse = new();
+    private readonly ComboBox _movementType = new();
+    private readonly NumericUpDown _movementQuantity = new();
+    private readonly TextBox _movementComment = new();  
 
     public Form1(string connectionString)
     {
@@ -103,6 +109,7 @@ public partial class Form1 : Form
         productsTab.Controls.Add(panel);
         BuildWarehousesInterface(warehousesTab);
         BuildStockInterface(stockTab);
+        BuildMovementsInterface(movementsTab);
     }
 
     private void LoadProducts()
@@ -459,5 +466,218 @@ private void LoadStocks()
         .OrderBy(s => s.Товар)
         .ToList();
 }
+
+private void BuildMovementsInterface(TabPage tab)
+{
+    var panel = new FlowLayoutPanel
+    {
+        Dock = DockStyle.Top,
+        Height = 115,
+        Padding = new Padding(10),
+        AutoScroll = true
+    };
+
+    _movementProduct.Width = 160;
+    _movementWarehouse.Width = 160;
+    _movementType.Width = 130;
+
+    _movementProduct.DropDownStyle = ComboBoxStyle.DropDownList;
+    _movementWarehouse.DropDownStyle = ComboBoxStyle.DropDownList;
+    _movementType.DropDownStyle = ComboBoxStyle.DropDownList;
+
+    _movementType.Items.AddRange(new object[]
+    {
+        "Поступление", "Списание"
+    });
+    _movementType.SelectedIndex = 0;
+
+    _movementQuantity.Width = 100;
+    _movementQuantity.DecimalPlaces = 3;
+    _movementQuantity.Maximum = 1000000;
+    _movementQuantity.Minimum = 0.001M;
+    _movementQuantity.Value = 1;
+
+    _movementComment.Width = 150;
+
+    panel.Controls.Add(new Label { Text = "Товар", AutoSize = true });
+    panel.Controls.Add(_movementProduct);
+    panel.Controls.Add(new Label { Text = "Склад", AutoSize = true });
+    panel.Controls.Add(_movementWarehouse);
+    panel.Controls.Add(new Label { Text = "Операция", AutoSize = true });
+    panel.Controls.Add(_movementType);
+    panel.Controls.Add(new Label { Text = "Количество", AutoSize = true });
+    panel.Controls.Add(_movementQuantity);
+    panel.Controls.Add(new Label { Text = "Комментарий", AutoSize = true });
+    panel.Controls.Add(_movementComment);
+
+    var executeButton = new Button
+    {
+        Text = "Выполнить операцию",
+        AutoSize = true
+    };
+
+    var refreshButton = new Button
+    {
+        Text = "Обновить",
+        AutoSize = true
+    };
+
+    executeButton.Click += (_, _) => ExecuteMovement();
+    refreshButton.Click += (_, _) => LoadMovements();
+
+    panel.Controls.Add(executeButton);
+    panel.Controls.Add(refreshButton);
+
+    _movementsGrid.Dock = DockStyle.Fill;
+    _movementsGrid.ReadOnly = true;
+    _movementsGrid.AllowUserToAddRows = false;
+    _movementsGrid.SelectionMode =
+        DataGridViewSelectionMode.FullRowSelect;
+    _movementsGrid.AutoSizeColumnsMode =
+        DataGridViewAutoSizeColumnsMode.Fill;
+
+    tab.Controls.Add(_movementsGrid);
+    tab.Controls.Add(panel);
+
+    LoadMovementOptions();
+    LoadMovements();
+}
+
+private void LoadMovementOptions()
+{
+    using var db = CreateDb();
+
+    _movementProduct.DataSource = db.Products
+        .AsNoTracking()
+        .OrderBy(p => p.Name)
+        .ToList();
+
+    _movementProduct.DisplayMember = "Name";
+    _movementProduct.ValueMember = "Id";
+
+    _movementWarehouse.DataSource = db.Warehouses
+        .AsNoTracking()
+        .OrderBy(w => w.Name)
+        .ToList();
+
+    _movementWarehouse.DisplayMember = "Name";
+    _movementWarehouse.ValueMember = "Id";
+}
+
+private void LoadMovements()
+{
+    using var db = CreateDb();
+
+    _movementsGrid.DataSource = db.Movements
+        .AsNoTracking()
+        .OrderByDescending(m => m.Date)
+        .Select(m => new
+        {
+            m.Id,
+            Товар = m.Product.Name,
+            Склад = m.Warehouse.Name,
+            Операция = m.Type,
+            Количество = m.Quantity,
+            Дата = m.Date,
+            Пользователь = m.User.FullName,
+            Комментарий = m.Comment
+        })
+        .ToList();
+}
+
+private void ExecuteMovement()
+{
+    if (_movementProduct.SelectedValue == null ||
+        _movementWarehouse.SelectedValue == null ||
+        _movementType.SelectedItem == null)
+    {
+        MessageBox.Show("Сначала добавьте товар и склад.");
+        return;
+    }
+
+    int productId = Convert.ToInt32(_movementProduct.SelectedValue);
+    int warehouseId = Convert.ToInt32(_movementWarehouse.SelectedValue);
+
+    decimal quantity = _movementQuantity.Value;
+    string type = _movementType.SelectedItem.ToString()!;
+
+    using var db = CreateDb();
+
+    var stock = db.Stocks.FirstOrDefault(s =>
+        s.ProductId == productId &&
+        s.WarehouseId == warehouseId);
+
+    if (type == "Списание")
+    {
+        if (stock == null || stock.Quantity < quantity)
+        {
+            MessageBox.Show("Недостаточно товара на складе.");
+            return;
+        }
+
+        stock.Quantity -= quantity;
+    }
+    else
+    {
+        if (stock == null)
+        {
+            stock = new Stock
+            {
+                ProductId = productId,
+                WarehouseId = warehouseId,
+                Quantity = 0
+            };
+
+            db.Stocks.Add(stock);
+        }
+
+        stock.Quantity += quantity;
+    }
+
+    var user = db.Users.FirstOrDefault(u => u.Login == "operator");
+
+    if (user == null)
+    {
+        user = new User
+        {
+            Login = "operator",
+            PasswordHash = string.Empty,
+            FullName = "Оператор системы",
+            Role = "Оператор"
+        };
+
+        db.Users.Add(user);
+    }
+
+    db.Movements.Add(new Movement
+    {
+        ProductId = productId,
+        WarehouseId = warehouseId,
+        User = user,
+        Type = type,
+        Quantity = quantity,
+        Date = DateTime.UtcNow,
+        Comment = _movementComment.Text.Trim()
+    });
+
+    try
+    {
+        db.SaveChanges();
+
+        LoadStocks();
+        LoadMovements();
+
+        _movementQuantity.Value = 1;
+        _movementComment.Clear();
+
+        MessageBox.Show("Операция успешно выполнена.");
+    }
+    catch (DbUpdateException ex)
+    {
+        MessageBox.Show(
+            $"Ошибка сохранения операции:\n{ex.GetBaseException().Message}");
+    }
+}
+
 
 }
