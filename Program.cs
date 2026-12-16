@@ -34,7 +34,7 @@ static class Program
             }
 
             MessageBox.Show("Подключение к PostgreSQL успешно!");
-            Application.Run(new Form1());
+            Application.Run(new Form1(connectionString));
         }
         catch (Exception ex)
         {
