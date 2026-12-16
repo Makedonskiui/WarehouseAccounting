@@ -16,6 +16,7 @@ public partial class Form1 : Form
     private readonly DataGridView _warehousesGrid = new();
     private readonly TextBox _warehouseName = new();
     private readonly TextBox _warehouseAddress = new();
+    private readonly DataGridView _stockGrid = new();
 
     public Form1(string connectionString)
     {
@@ -100,7 +101,8 @@ public partial class Form1 : Form
 
         productsTab.Controls.Add(_grid);
         productsTab.Controls.Add(panel);
-        BuildWarehousesInterface(warehousesTab);    
+        BuildWarehousesInterface(warehousesTab);
+        BuildStockInterface(stockTab);
     }
 
     private void LoadProducts()
@@ -405,6 +407,57 @@ private void ClearWarehouseFields()
 {
     _warehouseName.Clear();
     _warehouseAddress.Clear();
+}
+
+
+private void BuildStockInterface(TabPage tab)
+{
+    var panel = new FlowLayoutPanel
+    {
+        Dock = DockStyle.Top,
+        Height = 60,
+        Padding = new Padding(10)
+    };
+
+    var refreshButton = new Button
+    {
+        Text = "Обновить остатки",
+        AutoSize = true
+    };
+
+    refreshButton.Click += (_, _) => LoadStocks();
+
+    panel.Controls.Add(refreshButton);
+
+    _stockGrid.Dock = DockStyle.Fill;
+    _stockGrid.ReadOnly = true;
+    _stockGrid.AllowUserToAddRows = false;
+    _stockGrid.SelectionMode =
+        DataGridViewSelectionMode.FullRowSelect;
+    _stockGrid.AutoSizeColumnsMode =
+        DataGridViewAutoSizeColumnsMode.Fill;
+
+    tab.Controls.Add(_stockGrid);
+    tab.Controls.Add(panel);
+
+    LoadStocks();
+}
+
+private void LoadStocks()
+{
+    using var db = CreateDb();
+
+    _stockGrid.DataSource = db.Stocks
+        .AsNoTracking()
+        .Select(s => new
+        {
+            Товар = s.Product.Name,
+            Артикул = s.Product.Article,
+            Склад = s.Warehouse.Name,
+            Количество = s.Quantity
+        })
+        .OrderBy(s => s.Товар)
+        .ToList();
 }
 
 }
