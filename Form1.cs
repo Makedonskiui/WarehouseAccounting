@@ -13,6 +13,9 @@ public partial class Form1 : Form
     private readonly TextBox _name = new();
     private readonly TextBox _article = new();
     private readonly NumericUpDown _price = new();
+    private readonly DataGridView _warehousesGrid = new();
+    private readonly TextBox _warehouseName = new();
+    private readonly TextBox _warehouseAddress = new();
 
     public Form1(string connectionString)
     {
@@ -97,6 +100,7 @@ public partial class Form1 : Form
 
         productsTab.Controls.Add(_grid);
         productsTab.Controls.Add(panel);
+        BuildWarehousesInterface(warehousesTab);    
     }
 
     private void LoadProducts()
@@ -225,4 +229,182 @@ public partial class Form1 : Form
         _article.Clear();
         _price.Value = 0;
     }
+
+private void BuildWarehousesInterface(TabPage tab)
+{
+    var panel = new FlowLayoutPanel
+    {
+        Dock = DockStyle.Top,
+        Height = 90,
+        Padding = new Padding(10)
+    };
+
+    _warehouseName.Width = 180;
+    _warehouseAddress.Width = 220;
+
+    panel.Controls.Add(new Label { Text = "Название", AutoSize = true });
+    panel.Controls.Add(_warehouseName);
+
+    panel.Controls.Add(new Label { Text = "Адрес", AutoSize = true });
+    panel.Controls.Add(_warehouseAddress);
+
+    var addButton = new Button { Text = "Добавить", AutoSize = true };
+    var editButton = new Button { Text = "Изменить", AutoSize = true };
+    var deleteButton = new Button { Text = "Удалить", AutoSize = true };
+    var refreshButton = new Button { Text = "Обновить", AutoSize = true };
+
+    addButton.Click += (_, _) => AddWarehouse();
+    editButton.Click += (_, _) => EditWarehouse();
+    deleteButton.Click += (_, _) => DeleteWarehouse();
+    refreshButton.Click += (_, _) => LoadWarehouses();
+
+    panel.Controls.AddRange(new Control[]
+    {
+        addButton, editButton, deleteButton, refreshButton
+    });
+
+    _warehousesGrid.Dock = DockStyle.Fill;
+    _warehousesGrid.ReadOnly = true;
+    _warehousesGrid.AllowUserToAddRows = false;
+    _warehousesGrid.SelectionMode =
+        DataGridViewSelectionMode.FullRowSelect;
+    _warehousesGrid.MultiSelect = false;
+    _warehousesGrid.AutoSizeColumnsMode =
+        DataGridViewAutoSizeColumnsMode.Fill;
+
+    _warehousesGrid.SelectionChanged += (_, _) =>
+    {
+        if (_warehousesGrid.CurrentRow == null) return;
+
+        _warehouseName.Text =
+            Convert.ToString(_warehousesGrid.CurrentRow.Cells["Name"].Value) ?? "";
+
+        _warehouseAddress.Text =
+            Convert.ToString(_warehousesGrid.CurrentRow.Cells["Address"].Value) ?? "";
+    };
+
+    tab.Controls.Add(_warehousesGrid);
+    tab.Controls.Add(panel);
+
+    LoadWarehouses();
+}
+
+private void LoadWarehouses()
+{
+    using var db = CreateDb();
+
+    _warehousesGrid.DataSource = db.Warehouses
+        .AsNoTracking()
+        .OrderBy(w => w.Id)
+        .Select(w => new
+        {
+            w.Id,
+            w.Name,
+            w.Address
+        })
+        .ToList();
+}
+
+private void AddWarehouse()
+{
+    if (string.IsNullOrWhiteSpace(_warehouseName.Text) ||
+        string.IsNullOrWhiteSpace(_warehouseAddress.Text))
+    {
+        MessageBox.Show("Заполните название и адрес склада.");
+        return;
+    }
+
+    using var db = CreateDb();
+
+    db.Warehouses.Add(new Warehouse
+    {
+        Name = _warehouseName.Text.Trim(),
+        Address = _warehouseAddress.Text.Trim()
+    });
+
+    db.SaveChanges();
+
+    LoadWarehouses();
+    ClearWarehouseFields();
+
+    MessageBox.Show("Склад добавлен.");
+}
+
+private void EditWarehouse()
+{
+    if (_warehousesGrid.CurrentRow == null) return;
+
+    int id = Convert.ToInt32(
+        _warehousesGrid.CurrentRow.Cells["Id"].Value);
+
+    if (string.IsNullOrWhiteSpace(_warehouseName.Text) ||
+        string.IsNullOrWhiteSpace(_warehouseAddress.Text))
+    {
+        MessageBox.Show("Заполните название и адрес склада.");
+        return;
+    }
+
+    using var db = CreateDb();
+
+    var warehouse = db.Warehouses.Find(id);
+
+    if (warehouse == null) return;
+
+    warehouse.Name = _warehouseName.Text.Trim();
+    warehouse.Address = _warehouseAddress.Text.Trim();
+
+    db.SaveChanges();
+
+    LoadWarehouses();
+    ClearWarehouseFields();
+
+    MessageBox.Show("Данные склада изменены.");
+}
+
+private void DeleteWarehouse()
+{
+    if (_warehousesGrid.CurrentRow == null) return;
+
+    int id = Convert.ToInt32(
+        _warehousesGrid.CurrentRow.Cells["Id"].Value);
+
+    var answer = MessageBox.Show(
+        "Удалить выбранный склад?",
+        "Подтверждение",
+        MessageBoxButtons.YesNo,
+        MessageBoxIcon.Question);
+
+    if (answer != DialogResult.Yes) return;
+
+    using var db = CreateDb();
+
+    var warehouse = db.Warehouses.Find(id);
+
+    if (warehouse == null) return;
+
+    bool hasStocks = db.Stocks.Any(s => s.WarehouseId == id);
+    bool hasMovements = db.Movements.Any(m => m.WarehouseId == id);
+
+    if (hasStocks || hasMovements)
+    {
+        MessageBox.Show(
+            "Нельзя удалить склад: с ним связаны остатки или движения товаров.");
+        return;
+    }
+
+    db.Warehouses.Remove(warehouse);
+    db.SaveChanges();
+
+    LoadWarehouses();
+    ClearWarehouseFields();
+
+    MessageBox.Show("Склад удалён.");
+}
+
+private void ClearWarehouseFields()
+{
+    _warehouseName.Clear();
+    _warehouseAddress.Clear();
+}
+
 }
