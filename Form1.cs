@@ -585,6 +585,7 @@ private void LoadMovements()
         .ToList();
 }
 
+
 private void ExecuteMovement()
 {
     if (_movementProduct.SelectedValue == null ||
@@ -597,72 +598,35 @@ private void ExecuteMovement()
 
     int productId = Convert.ToInt32(_movementProduct.SelectedValue);
     int warehouseId = Convert.ToInt32(_movementWarehouse.SelectedValue);
-
     decimal quantity = _movementQuantity.Value;
     string type = _movementType.SelectedItem.ToString()!;
 
-    using var db = CreateDb();
-
-    var stock = db.Stocks.FirstOrDefault(s =>
-        s.ProductId == productId &&
-        s.WarehouseId == warehouseId);
-
-    if (type == "Списание")
-    {
-        if (stock == null || stock.Quantity < quantity)
-        {
-            MessageBox.Show("Недостаточно товара на складе.");
-            return;
-        }
-
-        stock.Quantity -= quantity;
-    }
-    else
-    {
-        if (stock == null)
-        {
-            stock = new Stock
-            {
-                ProductId = productId,
-                WarehouseId = warehouseId,
-                Quantity = 0
-            };
-
-            db.Stocks.Add(stock);
-        }
-
-        stock.Quantity += quantity;
-    }
-
-    var user = db.Users.FirstOrDefault(u => u.Login == "operator");
-
-    if (user == null)
-    {
-        user = new User
-        {
-            Login = "operator",
-            PasswordHash = string.Empty,
-            FullName = "Оператор системы",
-            Role = "Оператор"
-        };
-
-        db.Users.Add(user);
-    }
-
-    db.Movements.Add(new Movement
-    {
-        ProductId = productId,
-        WarehouseId = warehouseId,
-        User = user,
-        Type = type,
-        Quantity = quantity,
-        Date = DateTime.UtcNow,
-        Comment = _movementComment.Text.Trim()
-    });
-
     try
     {
-        db.SaveChanges();
+        using var connection = new Npgsql.NpgsqlConnection(_connectionString);
+        connection.Open();
+
+        using var command = new Npgsql.NpgsqlCommand(
+            @"CALL register_movement(
+                @productId,
+                @warehouseId,
+                @userId,
+                @type,
+                @quantity,
+                @comment
+            )",
+            connection);
+
+        command.Parameters.AddWithValue("productId", productId);
+        command.Parameters.AddWithValue("warehouseId", warehouseId);
+        command.Parameters.AddWithValue("userId", 1);
+        command.Parameters.AddWithValue("type", type);
+        command.Parameters.AddWithValue("quantity", quantity);
+        command.Parameters.AddWithValue(
+            "comment",
+            (object)_movementComment.Text.Trim() ?? DBNull.Value);
+
+        command.ExecuteNonQuery();
 
         LoadStocks();
         LoadMovements();
@@ -672,12 +636,13 @@ private void ExecuteMovement()
 
         MessageBox.Show("Операция успешно выполнена.");
     }
-    catch (DbUpdateException ex)
+    catch (Exception ex)
     {
         MessageBox.Show(
-            $"Ошибка сохранения операции:\n{ex.GetBaseException().Message}");
+            $"Ошибка выполнения операции:\n{ex.GetBaseException().Message}");
     }
 }
+
 
 
 }
