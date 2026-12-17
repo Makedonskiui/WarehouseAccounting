@@ -4,3 +4,5 @@
 .vscode/
 **/appsettings.Development.json
 *.user
+
+backups/
